@@ -18,6 +18,16 @@ import XCTest
 @testable import AsyncDNSResolver
 
 final class AresErrorTests: XCTestCase {
+    func test_queryNonexistentName() async throws {
+        let records: [SRVRecord] = try await withCheckedThrowingContinuation { continuation in
+            let handler = Ares.QueryReplyHandler()
+            if handler.initialize(continuation, parser: Ares.SRVQueryReplyParser.instance) {
+                handler.handle(status: ARES_ENOTFOUND, dnsrec: nil)
+            }
+        }
+        XCTAssertTrue(records.isEmpty)
+    }
+
     func test_initFromCode() {
         let inputs: [ares_status_t: AsyncDNSResolver.Error.Code] = [
             ARES_EFORMERR: .badQuery,

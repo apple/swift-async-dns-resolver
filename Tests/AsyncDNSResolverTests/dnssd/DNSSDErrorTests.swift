@@ -18,6 +18,17 @@ import dnssd
 import XCTest
 
 final class DNSSDErrorTests: XCTestCase {
+    func test_queryNonexistentName() async throws {
+        let records = AsyncThrowingStream<SRVRecord, Error> { continuation in
+            let handler = DNSSD.QueryReplyHandler(handler: DNSSD.SRVQueryReplyHandler.instance, continuation)
+            handler.handleRecord(errorCode: DNSServiceErrorType(kDNSServiceErr_NoSuchRecord), data: nil, length: 0)
+            continuation.finish()
+        }
+        for try await _ in records {
+            XCTFail("Expected no SRV records for a nonexistent name")
+        }
+    }
+
     func test_initFromCode() {
         let inputs: [Int: AsyncDNSResolver.Error.Code] = [
             kDNSServiceErr_BadFlags: .badQuery,
