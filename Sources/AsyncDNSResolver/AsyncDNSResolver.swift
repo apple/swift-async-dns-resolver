@@ -15,6 +15,9 @@
 // MARK: - Async DNS resolver API
 
 /// `AsyncDNSResolver` provides API for running asynchronous DNS queries.
+///
+/// The built-in resolvers return the same empty result for a nonexistent domain
+/// (NXDOMAIN) as for a domain with no records of the requested type (NODATA).
 @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 public struct AsyncDNSResolver: Sendable {
     let underlying: DNSResolver
