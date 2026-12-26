@@ -479,14 +479,19 @@ extension DNSSD {
 extension DNSSDQueryReplyHandler {
     func readName(_ buffer: inout ArraySlice<UInt8>) -> String? {
         var parts: [String] = []
-        while let length = buffer.readInteger(as: UInt8.self),
-            length > 0,
-            let part = buffer.readString(length: Int(length))
-        {
+        while let length = buffer.readInteger(as: UInt8.self) {
+            // A zero length label is the root and ends the name. On its own it is the root name, "".
+            if length == 0 {
+                return parts.joined(separator: ".")
+            }
+            guard let part = buffer.readString(length: Int(length)) else {
+                return nil
+            }
             parts.append(part)
         }
 
-        return parts.isEmpty ? nil : parts.joined(separator: ".")
+        // Ran out of data before the end of the name.
+        return nil
     }
 
     @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
