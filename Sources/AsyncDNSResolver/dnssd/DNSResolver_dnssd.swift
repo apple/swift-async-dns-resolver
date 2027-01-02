@@ -126,7 +126,7 @@ struct DNSSD: Sendable {
             }
 
             // This is called once per record received
-            let callback: DNSServiceQueryRecordReply = { _, _, _, errorCode, _, _, _, rdlen, rdata, _, context in
+            let callback: DNSServiceQueryRecordReply = { _, _, _, errorCode, _, _, _, rdlen, rdata, ttl, context in
                 guard let handlerPointer = context else {
                     preconditionFailure("'context' is nil. This is a bug.")
                 }
@@ -135,7 +135,7 @@ struct DNSSD: Sendable {
                 let handler = pointer.pointee
 
                 // This parses a record then adds it to the stream
-                handler.handleRecord(errorCode: errorCode, data: rdata, length: rdlen)
+                handler.handleRecord(errorCode: errorCode, data: rdata, length: rdlen, ttl: ttl)
             }
 
             let serviceRefPtr = UnsafeMutablePointer<DNSServiceRef?>.allocate(capacity: 1)
@@ -180,13 +180,13 @@ struct DNSSD: Sendable {
 @available(macOS 10.15, iOS 13, tvOS 13, watchOS 6, *)
 extension DNSSD {
     class QueryReplyHandler {
-        private let _handleRecord: (DNSServiceErrorType, UnsafeRawPointer?, UInt16) -> Void
+        private let _handleRecord: (DNSServiceErrorType, UnsafeRawPointer?, UInt16, UInt32) -> Void
 
         init<Handler: DNSSDQueryReplyHandler>(
             handler: Handler,
             _ continuation: AsyncThrowingStream<Handler.Record, Error>.Continuation
         ) {
-            self._handleRecord = { errorCode, _data, _length in
+            self._handleRecord = { errorCode, _data, _length, ttl in
                 let data: UnsafeRawPointer?
                 let length: UInt16
 
@@ -205,7 +205,7 @@ extension DNSSD {
                 }
 
                 do {
-                    if let record = try handler.parseRecord(data: data, length: length) {
+                    if let record = try handler.parseRecord(data: data, length: length, ttl: ttl) {
                         continuation.yield(record)
                     } else {
                         continuation.finish()
@@ -216,8 +216,8 @@ extension DNSSD {
             }
         }
 
-        func handleRecord(errorCode: DNSServiceErrorType, data: UnsafeRawPointer?, length: UInt16) {
-            self._handleRecord(errorCode, data, length)
+        func handleRecord(errorCode: DNSServiceErrorType, data: UnsafeRawPointer?, length: UInt16, ttl: UInt32) {
+            self._handleRecord(errorCode, data, length, ttl)
         }
     }
 }
@@ -228,7 +228,7 @@ protocol DNSSDQueryReplyHandler {
     associatedtype Record: Sendable
     associatedtype Reply
 
-    func parseRecord(data: UnsafeRawPointer?, length: UInt16) throws -> Record?
+    func parseRecord(data: UnsafeRawPointer?, length: UInt16, ttl: UInt32) throws -> Record?
 
     func generateReply(records: [Record]) throws -> Reply
 }
@@ -240,7 +240,7 @@ extension DNSSD {
     struct AQueryReplyHandler: DNSSDQueryReplyHandler {
         static let instance = AQueryReplyHandler()
 
-        func parseRecord(data: UnsafeRawPointer?, length: UInt16) throws -> ARecord? {
+        func parseRecord(data: UnsafeRawPointer?, length: UInt16, ttl: UInt32) throws -> ARecord? {
             guard let ptr = data?.assumingMemoryBound(to: UInt8.self) else {
                 return nil
             }
@@ -250,7 +250,7 @@ extension DNSSD {
             }
 
             let parsedAddress = sys_inet_ntop(family: AF_INET, bytes: ptr, length: Int(INET_ADDRSTRLEN)) ?? ""
-            return ARecord(address: .init(address: parsedAddress), ttl: nil)
+            return ARecord(address: .init(address: parsedAddress), ttl: Int32(truncatingIfNeeded: ttl))
         }
 
         func generateReply(records: [ARecord]) throws -> [ARecord] {
@@ -261,7 +261,7 @@ extension DNSSD {
     struct AAAAQueryReplyHandler: DNSSDQueryReplyHandler {
         static let instance = AAAAQueryReplyHandler()
 
-        func parseRecord(data: UnsafeRawPointer?, length: UInt16) throws -> AAAARecord? {
+        func parseRecord(data: UnsafeRawPointer?, length: UInt16, ttl: UInt32) throws -> AAAARecord? {
             guard let ptr = data?.assumingMemoryBound(to: UInt8.self) else {
                 return nil
             }
@@ -271,7 +271,7 @@ extension DNSSD {
             }
 
             let parsedAddress = sys_inet_ntop(family: AF_INET6, bytes: ptr, length: Int(INET6_ADDRSTRLEN)) ?? ""
-            return AAAARecord(address: .init(address: parsedAddress), ttl: nil)
+            return AAAARecord(address: .init(address: parsedAddress), ttl: Int32(truncatingIfNeeded: ttl))
         }
 
         func generateReply(records: [AAAARecord]) throws -> [AAAARecord] {
@@ -282,7 +282,7 @@ extension DNSSD {
     struct NSQueryReplyHandler: DNSSDQueryReplyHandler {
         static let instance = NSQueryReplyHandler()
 
-        func parseRecord(data: UnsafeRawPointer?, length: UInt16) throws -> String? {
+        func parseRecord(data: UnsafeRawPointer?, length: UInt16, ttl: UInt32) throws -> String? {
             guard let ptr = data?.assumingMemoryBound(to: UInt8.self) else {
                 return nil
             }
@@ -305,7 +305,7 @@ extension DNSSD {
     struct CNAMEQueryReplyHandler: DNSSDQueryReplyHandler {
         static let instance = CNAMEQueryReplyHandler()
 
-        func parseRecord(data: UnsafeRawPointer?, length: UInt16) throws -> String? {
+        func parseRecord(data: UnsafeRawPointer?, length: UInt16, ttl: UInt32) throws -> String? {
             guard let ptr = data?.assumingMemoryBound(to: UInt8.self) else {
                 return nil
             }
@@ -328,7 +328,7 @@ extension DNSSD {
     struct SOAQueryReplyHandler: DNSSDQueryReplyHandler {
         static let instance = SOAQueryReplyHandler()
 
-        func parseRecord(data: UnsafeRawPointer?, length: UInt16) throws -> SOARecord? {
+        func parseRecord(data: UnsafeRawPointer?, length: UInt16, ttl: UInt32) throws -> SOARecord? {
             guard let ptr = data?.assumingMemoryBound(to: UInt8.self) else {
                 return nil
             }
@@ -366,7 +366,7 @@ extension DNSSD {
     struct PTRQueryReplyHandler: DNSSDQueryReplyHandler {
         static let instance = PTRQueryReplyHandler()
 
-        func parseRecord(data: UnsafeRawPointer?, length: UInt16) throws -> String? {
+        func parseRecord(data: UnsafeRawPointer?, length: UInt16, ttl: UInt32) throws -> String? {
             guard let ptr = data?.assumingMemoryBound(to: UInt8.self) else {
                 return nil
             }
@@ -389,7 +389,7 @@ extension DNSSD {
     struct MXQueryReplyHandler: DNSSDQueryReplyHandler {
         static let instance = MXQueryReplyHandler()
 
-        func parseRecord(data: UnsafeRawPointer?, length: UInt16) throws -> MXRecord? {
+        func parseRecord(data: UnsafeRawPointer?, length: UInt16, ttl: UInt32) throws -> MXRecord? {
             guard let ptr = data?.assumingMemoryBound(to: UInt8.self) else {
                 return nil
             }
@@ -417,7 +417,7 @@ extension DNSSD {
     struct TXTQueryReplyHandler: DNSSDQueryReplyHandler {
         static let instance = TXTQueryReplyHandler()
 
-        func parseRecord(data: UnsafeRawPointer?, length: UInt16) throws -> TXTRecord? {
+        func parseRecord(data: UnsafeRawPointer?, length: UInt16, ttl: UInt32) throws -> TXTRecord? {
             guard let ptr = data?.assumingMemoryBound(to: UInt8.self) else {
                 return nil
             }
@@ -446,7 +446,7 @@ extension DNSSD {
     struct SRVQueryReplyHandler: DNSSDQueryReplyHandler {
         static let instance = SRVQueryReplyHandler()
 
-        func parseRecord(data: UnsafeRawPointer?, length: UInt16) throws -> SRVRecord? {
+        func parseRecord(data: UnsafeRawPointer?, length: UInt16, ttl: UInt32) throws -> SRVRecord? {
             guard let ptr = data?.assumingMemoryBound(to: UInt8.self) else {
                 return nil
             }
