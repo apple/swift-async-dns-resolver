@@ -110,9 +110,10 @@ final class DNSSDDNSResolverTests: XCTestCase {
         try addrBytes.withUnsafeBufferPointer {
             let record = try DNSSD.AQueryReplyHandler.instance.parseRecord(
                 data: $0.baseAddress,
-                length: UInt16($0.count)
+                length: UInt16($0.count),
+                ttl: 300
             )
-            XCTAssertEqual(record, ARecord(address: .init(address: "38.32.1.73"), ttl: nil))
+            XCTAssertEqual(record, ARecord(address: .init(address: "38.32.1.73"), ttl: 300))
         }
     }
 
@@ -122,7 +123,8 @@ final class DNSSDDNSResolverTests: XCTestCase {
             XCTAssertThrowsError(
                 try DNSSD.AQueryReplyHandler.instance.parseRecord(
                     data: $0.baseAddress,
-                    length: UInt16($0.count)
+                    length: UInt16($0.count),
+                    ttl: 300
                 )
             )
         }
@@ -134,7 +136,8 @@ final class DNSSDDNSResolverTests: XCTestCase {
             XCTAssertThrowsError(
                 try DNSSD.AAAAQueryReplyHandler.instance.parseRecord(
                     data: $0.baseAddress,
-                    length: UInt16($0.count)
+                    length: UInt16($0.count),
+                    ttl: 300
                 )
             )
         }
